@@ -1,4 +1,4 @@
-# 美的 BLE Android Demo
+# Midea-BLE/美的 BLE
 
 这是独立的 Android Compose 示例工程，直接通过 `app/libs/midea-mobile.aar`
 依赖主仓库 `mobile` 包生成的 Go 协议 AAR。当前提交已包含经过验证的 AAR，

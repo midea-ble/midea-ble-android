@@ -111,7 +111,7 @@ private fun MideaDemoScreen(
     onSetFan: (String) -> Unit,
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Midea BLE Demo") }) },
+        topBar = { TopAppBar(title = { Text("Midea-BLE/美的 BLE") }) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier

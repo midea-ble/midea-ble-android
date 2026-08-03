@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "midea-ble-android-demo"
+rootProject.name = "midea-ble-android"
 include(":app")
