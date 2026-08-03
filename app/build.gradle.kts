@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.sorinyang.mideable.demo"
+    namespace = "com.sorinyang.mideable.app"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 

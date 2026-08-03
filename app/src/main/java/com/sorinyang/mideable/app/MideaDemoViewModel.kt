@@ -1,19 +1,18 @@
-package com.sorinyang.mideable.demo
+package com.sorinyang.mideable.app
 
+import android.Manifest
 import android.app.Application
+import androidx.annotation.RequiresPermission
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.sorinyang.mideable.android.MideaBleDevice
-import com.sorinyang.mideable.android.MideaBleScanner
-import com.sorinyang.mideable.android.MideaBleTransport
+import com.sorinyang.mideable.bluetooth.MideaBleDevice
+import com.sorinyang.mideable.bluetooth.MideaBleScanner
+import com.sorinyang.mideable.bluetooth.MideaBleTransport
 import com.sorinyang.mideable.mobile.Device as GoDevice
 import com.sorinyang.mideable.mobile.Dialer
 import com.sorinyang.mideable.mobile.Notify
 import com.sorinyang.mideable.mobile.StateListener
 import com.sorinyang.mideable.mobile.Transport
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,7 +58,8 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
                 val current = _uiState.value.devices.toMutableList()
                 val index = current.indexOfFirst { it.address == device.address }
                 if (index >= 0) current[index] = device else current += device
-                _uiState.value = _uiState.value.copy(devices = current.sortedByDescending { it.rssi })
+                _uiState.value =
+                    _uiState.value.copy(devices = current.sortedByDescending { it.rssi })
             }
 
             override fun onError(errorCode: Int, message: String) {
@@ -73,6 +73,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.value = _uiState.value.copy(scanning = false)
     }
 
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun connect(device: MideaBleDevice) {
         val advertisData = device.advertisData
         if (advertisData == null) {
@@ -106,6 +107,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun disconnect() {
         goDevice?.close()
         goDevice = null
@@ -143,7 +145,8 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setTemperature(celsius: Double) {
-        _uiState.value = _uiState.value.copy(temperature = celsius, error = null, pendingAction = true)
+        _uiState.value =
+            _uiState.value.copy(temperature = celsius, error = null, pendingAction = true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = goDevice?.setTemperature(celsius) ?: return@launch
@@ -186,6 +189,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     override fun onCleared() {
         scanner?.stop()
         goDevice?.close()
@@ -196,14 +200,16 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     private inner class AndroidDialer(
         private val device: MideaBleDevice,
     ) : Dialer {
+        @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun open(): Transport {
-            val transport = MideaBleTransport(getApplication(), object : MideaBleTransport.Listener {
-                override fun onReady() = Unit
-                override fun onNotification(data: ByteArray) = Unit
-                override fun onWriteComplete(success: Boolean, status: Int) = Unit
-                override fun onError(message: String, cause: Throwable?) = Unit
-                override fun onClosed() = Unit
-            })
+            val transport =
+                MideaBleTransport(getApplication(), object : MideaBleTransport.Listener {
+                    override fun onReady() = Unit
+                    override fun onNotification(data: ByteArray) = Unit
+                    override fun onWriteComplete(success: Boolean, status: Int) = Unit
+                    override fun onError(message: String, cause: Throwable?) = Unit
+                    override fun onClosed() = Unit
+                })
             activeTransport = transport
             transport.connect(device)
             return GoTransport(transport)
@@ -227,14 +233,18 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
 
                 override fun onError(message: String, cause: Throwable?) = Unit
 
-                override fun onClosed() { closed.set(true) }
+                override fun onClosed() {
+                    closed.set(true)
+                }
             })
         }
 
+        @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun write(data: ByteArray) {
             check(!closed.get() && transport.write(data)) { "BLE transport is closed" }
         }
 
+        @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun close() {
             if (closed.compareAndSet(false, true)) transport.close()
         }

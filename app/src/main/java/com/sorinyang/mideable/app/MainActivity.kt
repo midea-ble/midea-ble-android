@@ -1,4 +1,4 @@
-package com.sorinyang.mideable.demo
+package com.sorinyang.mideable.app
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sorinyang.mideable.android.MideaBleDevice
+import com.sorinyang.mideable.bluetooth.MideaBleDevice
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MideaDemoViewModel by viewModels()
