@@ -3,4 +3,5 @@
 **/.kotlin/
 local.properties
 app/libs/*.aar
+!app/libs/midea-mobile.aar
 .DS_Store
