@@ -36,6 +36,7 @@ class MideaBleTransport(context: Context, listener: Listener?) : AutoCloseable {
     private var writeInFlight = false
     private var closedNotified = false
     private var descriptorWriteAttempts = 0
+    private var serviceDiscoveryStarted = false
 
     fun setListener(listener: Listener?) {
         synchronized(lock) { this.listener = listener }
@@ -45,6 +46,7 @@ class MideaBleTransport(context: Context, listener: Listener?) : AutoCloseable {
     fun connect(device: MideaBleDevice) {
         synchronized(lock) {
             closeLocked(notify = false)
+            serviceDiscoveryStarted = false
             try {
                 val bluetoothDevice = device.bluetoothDevice()
                 gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -131,15 +133,21 @@ class MideaBleTransport(context: Context, listener: Listener?) : AutoCloseable {
             }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 try {
-                    if (!callbackGatt.discoverServices()) {
-                        notifyError("discoverServices returned false", null)
-                        close()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+                        callbackGatt.requestMtu(PREFERRED_MTU)
+                    ) {
+                        return
                     }
+                    discoverServices(callbackGatt)
                 } catch (error: SecurityException) {
-                    notifyError("Bluetooth permission is missing during service discovery", error)
+                    notifyError("Bluetooth permission is missing during connection setup", error)
                     close()
                 }
             }
+        }
+
+        override fun onMtuChanged(callbackGatt: BluetoothGatt, mtu: Int, status: Int) {
+            discoverServices(callbackGatt)
         }
 
         override fun onServicesDiscovered(callbackGatt: BluetoothGatt, status: Int) {
@@ -229,6 +237,27 @@ class MideaBleTransport(context: Context, listener: Listener?) : AutoCloseable {
         }
     }
 
+    private fun discoverServices(callbackGatt: BluetoothGatt) {
+        val shouldDiscover = synchronized(lock) {
+            if (gatt != callbackGatt || serviceDiscoveryStarted || closedNotified) {
+                false
+            } else {
+                serviceDiscoveryStarted = true
+                true
+            }
+        }
+        if (!shouldDiscover) return
+        try {
+            if (!callbackGatt.discoverServices()) {
+                notifyError("discoverServices returned false", null)
+                close()
+            }
+        } catch (error: SecurityException) {
+            notifyError("Bluetooth permission is missing during service discovery", error)
+            close()
+        }
+    }
+
     private fun scheduleDescriptorWrite(
         callbackGatt: BluetoothGatt,
         descriptor: BluetoothGattDescriptor,
@@ -283,16 +312,17 @@ class MideaBleTransport(context: Context, listener: Listener?) : AutoCloseable {
 
     companion object {
         private const val DESCRIPTOR_WRITE_RETRIES = 3
+        private const val PREFERRED_MTU = 247
         val SERVICE_UUID: UUID = UUID.fromString("0000ffa0-0000-1000-8000-00805f9b34fb")
         val WRITE_UUID: UUID = UUID.fromString("0000ffa1-0000-1000-8000-00805f9b34fb")
         val NOTIFY_UUID: UUID = UUID.fromString("0000ffa2-0000-1000-8000-00805f9b34fb")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         private fun cccdValue(descriptor: BluetoothGattDescriptor): ByteArray =
-            if (descriptor.characteristic?.properties?.and(BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            } else {
+            if (descriptor.characteristic?.properties?.and(BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) {
                 BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            } else {
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             }
     }
 }
