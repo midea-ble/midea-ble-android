@@ -43,7 +43,7 @@ data class DemoUiState(
 )
 
 class MideaDemoViewModel(application: Application) : AndroidViewModel(application) {
-    private val scanner = MideaBleScanner(application)
+    private var scanner: MideaBleScanner? = null
     private val _uiState = MutableStateFlow(DemoUiState())
     val uiState: StateFlow<DemoUiState> = _uiState.asStateFlow()
 
@@ -51,9 +51,10 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     private var activeTransport: MideaBleTransport? = null
 
     fun startScan() {
-        scanner.stop()
+        val bleScanner = scanner ?: MideaBleScanner(getApplication()).also { scanner = it }
+        bleScanner.stop()
         _uiState.value = _uiState.value.copy(scanning = true, devices = emptyList(), error = null)
-        scanner.start(object : MideaBleScanner.Listener {
+        bleScanner.start(object : MideaBleScanner.Listener {
             override fun onDevice(device: MideaBleDevice) {
                 val current = _uiState.value.devices.toMutableList()
                 val index = current.indexOfFirst { it.address == device.address }
@@ -68,7 +69,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun stopScan() {
-        scanner.stop()
+        scanner?.stop()
         _uiState.value = _uiState.value.copy(scanning = false)
     }
 
@@ -186,7 +187,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
-        scanner.stop()
+        scanner?.stop()
         goDevice?.close()
         activeTransport?.close()
         super.onCleared()

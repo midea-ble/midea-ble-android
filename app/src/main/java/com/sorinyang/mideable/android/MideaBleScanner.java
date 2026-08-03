@@ -21,7 +21,7 @@ public final class MideaBleScanner {
     }
 
     private final BluetoothAdapter adapter;
-    private final BluetoothLeScanner scanner;
+    private BluetoothLeScanner scanner;
     private final Map<String, MideaBleDevice> devices = new HashMap<>();
     private ScanCallback callback;
 
@@ -29,13 +29,29 @@ public final class MideaBleScanner {
         BluetoothManager manager = (BluetoothManager) context.getApplicationContext()
                 .getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = manager == null ? null : manager.getAdapter();
-        scanner = adapter == null ? null : adapter.getBluetoothLeScanner();
     }
 
     /** Starts scanning. The host app must request runtime Bluetooth permissions first. */
     public synchronized void start(final Listener listener) {
-        if (scanner == null || adapter == null || !adapter.isEnabled()) {
+        if (adapter == null) {
             listener.onError(-1, "Bluetooth LE is unavailable or disabled");
+            return;
+        }
+        try {
+            if (!adapter.isEnabled()) {
+                listener.onError(-1, "Bluetooth LE is unavailable or disabled");
+                return;
+            }
+            // Do not obtain the scanner in the constructor: Android requires
+            // runtime Bluetooth permission, which the host requests only when
+            // the user starts scanning.
+            scanner = adapter.getBluetoothLeScanner();
+        } catch (SecurityException e) {
+            listener.onError(-2, "Bluetooth scan permission is missing: " + e.getMessage());
+            return;
+        }
+        if (scanner == null) {
+            listener.onError(-1, "Bluetooth LE scanner is unavailable");
             return;
         }
         if (callback != null) {
