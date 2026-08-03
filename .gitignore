@@ -1,0 +1,6 @@
+**/build/
+**/.gradle/
+**/.kotlin/
+local.properties
+app/libs/*.aar
+.DS_Store
