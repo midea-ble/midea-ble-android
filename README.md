@@ -1,130 +1,59 @@
-# Midea-BLE/美的 BLE
+# Midea-BLE / 美的 BLE
 
-[![Android Release](actions/workflows/android-release.yml/badge.svg)](actions/workflows/android-release.yml)
+一个用于研究和控制美的、华凌空调 BLE 协议的 Android 示例应用。它提供可直接运行的 Jetpack Compose 界面，并将 Android 的蓝牙能力与 Go 协议核心组合起来。
 
-这是美的/华凌空调 BLE 协议的独立 Android 示例应用。应用使用 Jetpack
-Compose 构建界面，使用 Android BluetoothGatt 扫描和连接设备，并通过
-`midea-mobile.aar` 调用 Go 协议实现。
+> 本项目仅面向你拥有或获授权测试的设备。使用前请确认符合设备厂商条款及所在地法律法规。
 
-协议实现位于主仓库
-[`midea-ble-go`](https://github.com/sorinyang/midea-ble-go)，本项目只负责
-Android API、BluetoothGatt Transport 和演示界面。
+## 能做什么
 
-## 能力
+- 扫描美的/华凌空调的 `0x06A8` BLE 厂商广播；
+- 显示设备序列号、Android 蓝牙地址和用于握手的广播地址；
+- 建立 `FFA0` GATT 服务连接，完成协议握手；
+- 查询空调当前状态；
+- 控制开关机、模式、设定温度和风速。
 
-- 扫描美的/华凌空调的 `0x06A8` 厂商广播
-- 显示设备序列号、Android 蓝牙地址（MAC）和广播中的设备地址
-- 对不完整广播使用 Android 扫描地址重建握手所需的 `advertisData`
-- 连接 `FFA0` 服务，向 `FFA1` 写入协议帧，从 `FFA2` 接收 indication
-- 通过 Go 协议完成 C1 → C2 → C3 握手、查询和控制
-- Compose 控制开关、模式、温度和风速
+应用会在建立 GATT 连接时协商合适的 MTU，以兼容需要较大协议帧的设备。
 
-## 依赖关系
+## 已验证设备
 
-```mermaid
-flowchart LR
-    APP[Compose Android App] --> GATT[BluetoothGatt Transport]
-    GATT --> AAR[midea-mobile.aar]
-    AAR --> AC[Go internal/ac]
-    AC --> PROTO[Go internal/proto]
-```
+下列型号已完成扫描、连接、状态读取和控制验证：
 
-`mobile` AAR 只暴露 Java 友好的 `Device`、`Dialer`、`Transport` 和状态监听
-接口；平台侧的 BluetoothGatt 实现由本项目提供。这样主仓库不需要包含
-`platform/android` 或 Android app 模块。
+- `KFR-72LW/PH2`
+- `KFR-35G/N8HE1`
+- `KFR-35G/N8HE1Pro`
 
-## 目录结构
+不同批次、固件版本和配网状态可能影响 BLE 行为。如果你在其他型号上完成验证，欢迎提交 PR 补充型号、固件信息（如可获取）和验证范围。
 
-```text
-midea-ble-android/
-├── app/src/main/java/com/sorinyang/mideable/demo/
-│   ├── MainActivity.kt                 # Compose 界面
-│   └── MideaDemoViewModel.kt            # 扫描、连接和控制状态
-├── app/src/main/java/com/sorinyang/mideable/android/
-│   ├── MideaBleScanner.java             # 0x06A8 广播解析
-│   ├── MideaBleTransport.java           # BluetoothGatt Transport
-│   └── MideaBleDevice.java              # 扫描设备模型
-├── app/libs/midea-mobile.aar            # Go 协议 AAR
-├── app/build.gradle.kts
-├── .github/workflows/android-release.yml
-└── gradlew
-```
+## 快速开始
 
-## 环境要求
+1. 从 [Releases](https://github.com/midea-ble/midea-ble-android/releases) 下载并安装 debug APK，或按[开发文档](docs/development.md)本地构建。
+2. 打开应用并授予附近设备/蓝牙权限；Android 11 及以下还需要定位权限。
+3. 点击“扫描设备”，在列表中确认目标空调的序列号与蓝牙地址。
+4. 点击“连接”，连接成功后即可查看状态和操作控制项。
 
-- Android Studio（或命令行 Gradle）
-- JDK 22（项目的 Java/Kotlin 目标版本为 22）
-- Android SDK 35
-- Android NDK `27.2.12479018`
-- Android 6.0（API 23）或更高版本的实体设备
+建议使用 Android 6.0（API 23）及以上的实体设备，并让空调处于可被发现、可连接的状态。
 
-首次运行时需要授予蓝牙权限。Android 12 及以上使用附近设备权限；Android
-11 及以下使用定位权限。空调本身必须处于可发现状态。
+## 进一步使用
 
-## 本地构建
+这个示例既可以作为可用的空调控制工具，也可以作为 Android BLE 集成参考：
 
-```bash
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-export ANDROID_SDK_ROOT="$ANDROID_HOME"
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+- 将扫描器和 GATT Transport 接入自己的 Android 应用；
+- 使用 `midea-mobile.aar` 提供的 `Device`、`Dialer` 和 `Transport` 接口调用协议能力；
+- 在 Go 主仓库扩展协议、设备类型或控制能力，再更新本项目使用的 AAR。
 
-./gradlew --no-daemon :app:assembleDebug
-```
+开发环境、构建、调试和更新协议 AAR 的具体步骤见[开发文档](docs/development.md)。
 
-APK 输出路径：
+## 与其他项目的关系
 
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
+本项目负责 Android 平台适配与示例界面：扫描广播、建立 BluetoothGatt 连接，并把 BLE 字节流交给协议层处理。
 
-## 更新 Go 协议 AAR
+协议实现、macOS/Linux 命令行工具以及供 Android 调用的 `mobile` 适配层位于主仓库 [midea-ble-go](https://github.com/sorinyang/midea-ble-go)。本项目以其中构建的 `midea-mobile.aar` 作为本地二进制依赖；两者可以独立演进与发布。
 
-在主仓库 `midea-ble-go` 中执行：
+相关资料：
 
-```bash
-gomobile bind -target android -androidapi 23 \\
-  -javapkg com.sorinyang.mideable \\
-  -o build/midea-mobile.aar ./mobile
-```
-
-将生成文件复制到本项目：
-
-```bash
-cp ../midea-ble-go/build/midea-mobile.aar app/libs/midea-mobile.aar
-```
-
-如果主仓库与本项目不在同一父目录，请按实际路径调整复制命令。AAR 是
-当前 Android 项目的本地二进制依赖，协议更新后应同步替换并提交。
-
-## 自动发布
-
-GitHub Actions 工作流位于
-`.github/workflows/android-release.yml`。推送版本 tag（例如 `v0.1.0`）后，
-工作流会：
-
-1. 安装 JDK 22、Android SDK 35 和指定 NDK；
-2. 执行 `:app:assembleDebug`；
-3. 上传 Actions 构建产物；
-4. 创建或更新同名 GitHub Release，并附加带版本号的 debug APK。
-
-发布命令：
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-仓库设置中需要允许 Actions 使用 `contents: write` 权限；工作流使用内置的
-`GITHUB_TOKEN`，不需要额外配置发布密钥。
-
-## 相关项目
-
-- [midea-ble-go](https://github.com/sorinyang/midea-ble-go)：协议、Go 核心库、
-  macOS/Linux CLI 和 `mobile` AAR 适配层
 - [协议说明](https://github.com/sorinyang/midea-ble-go/blob/main/docs/protocol.md)
 - [架构说明](https://github.com/sorinyang/midea-ble-go/blob/main/docs/architecture.md)
 
-## 免责声明
+## 开源协议
 
-本项目基于对设备行为的公开研究，仅供技术学习和合法研究使用。使用前请确认
-符合设备厂商条款及当地法律法规。项目代码以 MIT License 授权。
+本项目采用 [MIT License](LICENSE) 开源。
