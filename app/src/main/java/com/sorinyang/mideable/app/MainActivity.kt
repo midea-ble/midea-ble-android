@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     onSetMode = viewModel::setMode,
                     onSetTemperature = viewModel::setTemperature,
                     onSetFan = viewModel::setFan,
+                    onSetSwing = viewModel::setSwing,
                 )
             }
         }
@@ -109,6 +110,7 @@ private fun MideaDemoScreen(
     onSetMode: (String) -> Unit,
     onSetTemperature: (Double) -> Unit,
     onSetFan: (String) -> Unit,
+    onSetSwing: (upDown: Boolean, leftRight: Boolean) -> Unit,
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("Midea-BLE/美的 BLE") }) },
@@ -148,6 +150,7 @@ private fun MideaDemoScreen(
                     onSetMode = onSetMode,
                     onSetTemperature = onSetTemperature,
                     onSetFan = onSetFan,
+                    onSetSwing = onSetSwing,
                 )
             }
             item { Spacer(Modifier.height(12.dp)) }
@@ -231,6 +234,7 @@ private fun ControlsCard(
     onSetMode: (String) -> Unit,
     onSetTemperature: (Double) -> Unit,
     onSetFan: (String) -> Unit,
+    onSetSwing: (upDown: Boolean, leftRight: Boolean) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -291,6 +295,21 @@ private fun ControlsCard(
                         label = { Text(fan) },
                     )
                 }
+            }
+            Text("摆风", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.upDown,
+                    onClick = { onSetSwing(!state.upDown, state.leftRight) },
+                    enabled = enabled,
+                    label = { Text("上下风") },
+                )
+                FilterChip(
+                    selected = state.leftRight,
+                    onClick = { onSetSwing(state.upDown, !state.leftRight) },
+                    enabled = enabled,
+                    label = { Text("左右风") },
+                )
             }
             val indoor = state.indoor?.let { "室内 ${"%.1f".format(it)}℃" } ?: "室内 --"
             val outdoor = state.outdoor?.let { "室外 ${"%.1f".format(it)}℃" } ?: "室外 --"

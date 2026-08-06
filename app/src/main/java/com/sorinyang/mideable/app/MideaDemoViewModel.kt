@@ -35,6 +35,8 @@ data class DemoUiState(
     val mode: String = "cool",
     val temperature: Double = 26.0,
     val fan: String = "auto",
+    val upDown: Boolean = false,
+    val leftRight: Boolean = false,
     val indoor: Double? = null,
     val outdoor: Double? = null,
     val error: String? = null,
@@ -171,6 +173,21 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         clearPendingAfter(1200)
     }
 
+    fun setSwing(upDown: Boolean, leftRight: Boolean) {
+        _uiState.value =
+            _uiState.value.copy(upDown = upDown, leftRight = leftRight, error = null, pendingAction = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = goDevice?.setSwing(upDown, leftRight) ?: return@launch
+                _uiState.value =
+                    _uiState.value.copy(upDown = result.upDown, leftRight = result.leftRight)
+            } catch (error: Throwable) {
+                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+            }
+        }
+        clearPendingAfter(1200)
+    }
+
     /** Clears the pending-action indicator after [delayMs] so it doesn't
      *  linger while doBiz waits for the device's GATT response. */
     private fun clearPendingAfter(delayMs: Long) {
@@ -181,11 +198,14 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun refresh(device: GoDevice) {
+        val swing = device.getSwing()
         _uiState.value = _uiState.value.copy(
             power = device.getPower(),
             mode = device.getMode(),
             temperature = device.getTemperature(),
             fan = device.getFan(),
+            upDown = swing.upDown,
+            leftRight = swing.leftRight,
         )
     }
 
@@ -267,7 +287,9 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.value = _uiState.value.copy(fan = fan)
         }
 
-        override fun onSwingChanged(upDown: Boolean, leftRight: Boolean) = Unit
+        override fun onSwingChanged(upDown: Boolean, leftRight: Boolean) {
+            _uiState.value = _uiState.value.copy(upDown = upDown, leftRight = leftRight)
+        }
 
         override fun onEcoChanged(on: Boolean) = Unit
 
