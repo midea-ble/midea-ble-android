@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 enum class ConnectionState {
     Idle,
@@ -40,6 +41,11 @@ data class DemoUiState(
     val indoor: Double? = null,
     val outdoor: Double? = null,
     val error: String? = null,
+    val timer: TimerSettings? = null,
+    val sleep: Boolean? = null,
+    val scheduleBusy: Boolean = false,
+    val scheduleMessage: String? = null,
+    val scheduleError: String? = null,
     val pendingAction: Boolean = false,
 )
 
@@ -48,13 +54,13 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     private val _uiState = MutableStateFlow(DemoUiState())
     val uiState: StateFlow<DemoUiState> = _uiState.asStateFlow()
 
-    private var goDevice: GoDevice? = null
+    @Volatile private var goDevice: GoDevice? = null
     private var activeTransport: MideaBleTransport? = null
 
     fun startScan() {
         val bleScanner = scanner ?: MideaBleScanner(getApplication()).also { scanner = it }
         bleScanner.stop()
-        _uiState.value = _uiState.value.copy(scanning = true, devices = emptyList(), error = null)
+        _uiState.update { it.copy(scanning = true, devices = emptyList(), error = null) }
         bleScanner.start(object : MideaBleScanner.Listener {
             override fun onDevice(device: MideaBleDevice) {
                 val current = _uiState.value.devices.toMutableList()
@@ -65,21 +71,21 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             override fun onError(errorCode: Int, message: String) {
-                _uiState.value = _uiState.value.copy(scanning = false, error = message)
+                _uiState.update { it.copy(scanning = false, error = message) }
             }
         })
     }
 
     fun stopScan() {
         scanner?.stop()
-        _uiState.value = _uiState.value.copy(scanning = false)
+        _uiState.update { it.copy(scanning = false) }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun connect(device: MideaBleDevice) {
         val advertisData = device.advertisData
         if (advertisData == null) {
-            _uiState.value = _uiState.value.copy(error = "该设备广播数据不完整，无法握手")
+            _uiState.update { it.copy(error = "该设备广播数据不完整，无法握手") }
             return
         }
         stopScan()
@@ -97,7 +103,9 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
                 connected.connect()
                 connected.setStateListener(CoreStateListener())
                 refresh(connected)
-                _uiState.value = _uiState.value.copy(connection = ConnectionState.Connected)
+                if (goDevice !== connected) return@launch
+                _uiState.update { it.copy(connection = ConnectionState.Connected) }
+                refreshSchedule()
             } catch (error: Throwable) {
                 goDevice?.close()
                 goDevice = null
@@ -111,36 +119,89 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun disconnect() {
-        goDevice?.close()
+        val previous = goDevice
         goDevice = null
+        previous?.close()
+        _uiState.update {
+            it.copy(timer = null, sleep = null, scheduleBusy = false, scheduleError = null, scheduleMessage = null)
+        }
         activeTransport?.close()
         activeTransport = null
         if (_uiState.value.connection != ConnectionState.Connecting) {
-            _uiState.value = _uiState.value.copy(connection = ConnectionState.Idle)
+            _uiState.update { it.copy(connection = ConnectionState.Idle) }
+        }
+    }
+
+    fun refreshSchedule() = schedule()
+
+    fun setTimer(value: TimerSettings) = schedule(timer = value)
+
+    fun setSleepCurve(curve: String) = schedule(curve = curve)
+
+    private fun schedule(timer: TimerSettings? = null, curve: String? = null) {
+        val device = goDevice ?: return
+        if (_uiState.value.scheduleBusy) return
+        _uiState.update { it.copy(scheduleBusy = true, scheduleError = null, scheduleMessage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val actual = timer?.let { device.setTimer(it.clock, it.on.toLong(), it.off.toLong()) }
+                val sleeping = curve?.let { device.setSleepCurve(it) }
+                // getTimer triggers a fresh query. getSleep reads the same status cache.
+                val report = actual ?: if (curve == null) device.getTimer() else null
+                val readTimer = report?.let { TimerSettings(it.clock, it.on.toInt(), it.off.toInt()) }
+                val readSleep = sleeping ?: device.getSleep()
+                val warning = when {
+                    timer != null && !timer.matches(readTimer) -> "定时回报与设置不符，请刷新核对"
+                    curve != null && readSleep != (curve != "off") -> "睡眠开关与设置不符，请刷新核对"
+                    else -> null
+                }
+                _uiState.update {
+                    if (goDevice !== device) it else it.copy(
+                        timer = readTimer ?: it.timer,
+                        sleep = readSleep,
+                        scheduleBusy = false,
+                        scheduleError = warning,
+                        scheduleMessage = when {
+                            warning != null -> null
+                            timer != null -> "已收到定时回报"
+                            curve == "off" -> "设备已回报睡眠关闭"
+                            curve != null -> "曲线已发送，设备仅回报睡眠开关"
+                            else -> "已读取设备状态"
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    if (goDevice !== device) it else it.copy(
+                        scheduleBusy = false,
+                        scheduleError = "操作未确认，请刷新核对。" + (error.message ?: "蓝牙通信失败"),
+                    )
+                }
+            }
         }
     }
 
     fun setPower(on: Boolean) {
-        _uiState.value = _uiState.value.copy(power = on, error = null, pendingAction = true)
+        _uiState.update { it.copy(power = on, error = null, pendingAction = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = goDevice?.setPower(on) ?: return@launch
-                _uiState.value = _uiState.value.copy(power = result)
+                _uiState.update { it.copy(power = result) }
             } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+                _uiState.update { it.copy(error = error.message ?: "操作失败") }
             }
         }
         clearPendingAfter(1200)
     }
 
     fun setMode(mode: String) {
-        _uiState.value = _uiState.value.copy(mode = mode, error = null, pendingAction = true)
+        _uiState.update { it.copy(mode = mode, error = null, pendingAction = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = goDevice?.setMode(mode) ?: return@launch
-                _uiState.value = _uiState.value.copy(mode = result)
+                _uiState.update { it.copy(mode = result) }
             } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+                _uiState.update { it.copy(error = error.message ?: "操作失败") }
             }
         }
         clearPendingAfter(1200)
@@ -152,22 +213,22 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = goDevice?.setTemperature(celsius) ?: return@launch
-                _uiState.value = _uiState.value.copy(temperature = result)
+                _uiState.update { it.copy(temperature = result) }
             } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+                _uiState.update { it.copy(error = error.message ?: "操作失败") }
             }
         }
         clearPendingAfter(1200)
     }
 
     fun setFan(fan: String) {
-        _uiState.value = _uiState.value.copy(fan = fan, error = null, pendingAction = true)
+        _uiState.update { it.copy(fan = fan, error = null, pendingAction = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = goDevice?.setFan(fan) ?: return@launch
-                _uiState.value = _uiState.value.copy(fan = result)
+                _uiState.update { it.copy(fan = result) }
             } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+                _uiState.update { it.copy(error = error.message ?: "操作失败") }
             }
         }
         clearPendingAfter(1200)
@@ -182,7 +243,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.value =
                     _uiState.value.copy(upDown = result.upDown, leftRight = result.leftRight)
             } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(error = error.message ?: "操作失败")
+                _uiState.update { it.copy(error = error.message ?: "操作失败") }
             }
         }
         clearPendingAfter(1200)
@@ -193,7 +254,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
     private fun clearPendingAfter(delayMs: Long) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(delayMs)
-            _uiState.value = _uiState.value.copy(pendingAction = false)
+            _uiState.update { it.copy(pendingAction = false) }
         }
     }
 
@@ -272,23 +333,23 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
 
     private inner class CoreStateListener : StateListener {
         override fun onPowerChanged(on: Boolean) {
-            _uiState.value = _uiState.value.copy(power = on)
+            _uiState.update { it.copy(power = on) }
         }
 
         override fun onModeChanged(mode: String) {
-            _uiState.value = _uiState.value.copy(mode = mode)
+            _uiState.update { it.copy(mode = mode) }
         }
 
         override fun onTemperatureChanged(celsius: Double) {
-            _uiState.value = _uiState.value.copy(temperature = celsius)
+            _uiState.update { it.copy(temperature = celsius) }
         }
 
         override fun onFanChanged(fan: String) {
-            _uiState.value = _uiState.value.copy(fan = fan)
+            _uiState.update { it.copy(fan = fan) }
         }
 
         override fun onSwingChanged(upDown: Boolean, leftRight: Boolean) {
-            _uiState.value = _uiState.value.copy(upDown = upDown, leftRight = leftRight)
+            _uiState.update { it.copy(upDown = upDown, leftRight = leftRight) }
         }
 
         override fun onEcoChanged(on: Boolean) = Unit
@@ -296,7 +357,7 @@ class MideaDemoViewModel(application: Application) : AndroidViewModel(applicatio
         override fun onStrongChanged(on: Boolean) = Unit
 
         override fun onAmbientChanged(indoor: Double, outdoor: Double) {
-            _uiState.value = _uiState.value.copy(indoor = indoor, outdoor = outdoor)
+            _uiState.update { it.copy(indoor = indoor, outdoor = outdoor) }
         }
     }
 }

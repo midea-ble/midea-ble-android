@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +68,9 @@ class MainActivity : ComponentActivity() {
             MideaDemoTheme {
                 MideaDemoScreen(
                     state = state,
+                    onTimer = viewModel::setTimer,
+                    onCurve = viewModel::setSleepCurve,
+                    onRefresh = viewModel::refreshSchedule,
                     onScan = ::scanWithPermission,
                     onStopScan = viewModel::stopScan,
                     onConnect = viewModel::connect,
@@ -101,6 +106,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun MideaDemoScreen(
+    onTimer: (TimerSettings) -> Unit,
+    onCurve: (String) -> Unit,
+    onRefresh: () -> Unit,
     state: DemoUiState,
     onScan: () -> Unit,
     onStopScan: () -> Unit,
@@ -122,14 +130,6 @@ private fun MideaDemoScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Spacer(Modifier.height(4.dp))
-                ScanCard(
-                    state = state,
-                    onScan = onScan,
-                    onStopScan = onStopScan,
-                )
-            }
             if (state.error != null) {
                 item {
                     Text(
@@ -139,19 +139,35 @@ private fun MideaDemoScreen(
                     )
                 }
             }
-            items(state.devices, key = { it.address }) { device ->
-                DeviceCard(device = device, onConnect = { onConnect(device) })
+            if (state.connection == ConnectionState.Idle) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    ScanCard(
+                        state = state,
+                        onScan = onScan,
+                        onStopScan = onStopScan,
+                    )
+                }
+                items(state.devices, key = { it.address }) { device ->
+                    DeviceCard(device = device, onConnect = { onConnect(device) })
+                }
+            } else if (state.connection == ConnectionState.Connected) {
+                item(key = "schedule-" + state.selected?.address) {
+                    ScheduleCard(state, onTimer, onCurve, onRefresh)
+                }
             }
-            item {
-                ControlsCard(
-                    state = state,
-                    onDisconnect = onDisconnect,
-                    onSetPower = onSetPower,
-                    onSetMode = onSetMode,
-                    onSetTemperature = onSetTemperature,
-                    onSetFan = onSetFan,
-                    onSetSwing = onSetSwing,
-                )
+            if (state.connection != ConnectionState.Idle) {
+                item {
+                    ControlsCard(
+                        state = state,
+                        onDisconnect = onDisconnect,
+                        onSetPower = onSetPower,
+                        onSetMode = onSetMode,
+                        onSetTemperature = onSetTemperature,
+                        onSetFan = onSetFan,
+                        onSetSwing = onSetSwing,
+                    )
+                }
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
@@ -226,6 +242,7 @@ private fun DeviceCard(device: MideaBleDevice, onConnect: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlsCard(
     state: DemoUiState,
@@ -259,19 +276,19 @@ private fun ControlsCard(
             if (state.connection == ConnectionState.Connecting || state.pendingAction) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            val enabled = state.connection == ConnectionState.Connected
+            val enabled = state.connection == ConnectionState.Connected && !state.scheduleBusy
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (state.power) "运行中" else "已关机", Modifier.weight(1f))
                 Switch(checked = state.power, onCheckedChange = onSetPower, enabled = enabled)
             }
             Text("模式", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("auto", "cool", "dry", "heat", "fan").forEach { mode ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                mapOf("auto" to "自动", "cool" to "制冷", "dry" to "除湿", "heat" to "制热", "fan" to "送风").forEach { (mode, label) ->
                     FilterChip(
                         selected = state.mode == mode,
                         onClick = { onSetMode(mode) },
                         enabled = enabled,
-                        label = { Text(mode) },
+                        label = { Text(label) },
                     )
                 }
             }
@@ -286,13 +303,13 @@ private fun ControlsCard(
                 enabled = enabled,
             )
             Text("风速", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("auto", "low", "mid", "high", "full").forEach { fan ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                mapOf("auto" to "自动", "low" to "低", "mid" to "中", "high" to "高", "full" to "全速").forEach { (fan, label) ->
                     FilterChip(
                         selected = state.fan == fan,
                         onClick = { onSetFan(fan) },
                         enabled = enabled,
-                        label = { Text(fan) },
+                        label = { Text(label) },
                     )
                 }
             }
